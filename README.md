@@ -16,8 +16,10 @@ Setting deactivation reasons to: 'controlCenter' for reason: updateAllScenesForB
 
 **本插件在 SpringBoard 进程系统侧拦截，不注入任何 App 进程**，因此对"禁止注入插件"的 App 同样有效。两道拦截：
 
-1. **源头**：hook `UIApplicationSceneDeactivationManager -addAssertion:withTransitionContext:`，控制中心可见时吞掉 controlCenter 断言（靠 `SBControlCenterController` 的 `_willPresent` / `_didDismiss` 维护可见标志）。
-2. **兜底**：hook `UIMutableApplicationSceneSettings -setDeactivationReasons:`，控制中心可见时按位清掉 controlCenter 位，保留其它 reason 位。
+1. **源头**：hook `UIApplicationSceneDeactivationManager -addAssertion:withTransitionContext:`，直接认出并吞掉 `reason=controlCenter` 的断言，它就不会进入断言集合、不会广播。
+2. **兜底**：hook `UIMutableApplicationSceneSettings -setDeactivationReasons:`，按位清掉 controlCenter 位（`1<<2`），保留其它所有 reason 位。
+
+两道拦截都只认「controlCenter」本身，不依赖控制中心可见状态，也没有时序问题。
 
 只针对控制中心——来电、Siri、通知中心、切换器、切后台时的失活完全不受影响（不像全局吞掉所有 reason 的方案那样副作用大）。
 
@@ -36,7 +38,7 @@ make THEOS_PACKAGE_SCHEME=rootless
 bash assemble.sh
 ```
 
-产物在根目录 `CCLiveRender.deb`。打包用 `assemble.sh` 手工组装（Theos 的 `make package` 在此工程里不保证把设置面板文件可靠打进 deb），脚本末尾校验 6 个关键文件。Makefile 已写死 rootless + arm64/arm64e 双架构。
+产物在仓库根目录（CI 产物名为 `CCLiveRender_1.0.0_rootless.deb`）。打包用 `assemble.sh` 手工组装（Theos 的 `make package` 在此工程里不保证把设置面板文件可靠打进 deb），脚本末尾校验 6 个关键文件。Makefile 已写死 rootless + arm64/arm64e 双架构。
 
 ## 设置
 
