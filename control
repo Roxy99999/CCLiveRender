@@ -1,0 +1,9 @@
+Package: com.roxy.ccliverender
+Name: 控制中心实时画面渲染
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: 下拉控制中心时保持前台 App 的 active 状态，游戏/导航/音乐等画面在模糊层下继续实时更新。纯系统侧实现，对禁止注入的 App 同样有效。适用于 iOS 15.x / Dopamine rootless。
+Maintainer: Roxy99999
+Author: Roxy99999
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader

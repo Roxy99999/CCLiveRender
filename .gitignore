@@ -1,0 +1,7 @@
+.theos/
+.theos/
+obj/
+*.deb
+compile.log
+final_stage/
+.DS_Store
