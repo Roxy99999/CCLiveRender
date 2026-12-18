@@ -7,27 +7,36 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install build tools
-        run: brew install dpkg ldid
+      # Intel macOS 的 Homebrew 已不提供 bottle，源码编译要近半小时。
+      # 直接用预编译 ldid；deb 打包用仓库内 pack_deb.py，不依赖 dpkg。
+      - name: Install ldid (prebuilt)
+        run: |
+          mkdir -p "$HOME/.ffstools"
+          curl -fsSL -o "$HOME/.ffstools/ldid" \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+          chmod +x "$HOME/.ffstools/ldid"
+          echo "$HOME/.ffstools" >> "$GITHUB_PATH"
+          test -x "$HOME/.ffstools/ldid"
+          python3 --version
 
       - name: Install Theos (SDK included as submodule)
         run: |
-          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/theos/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: Compile tweak and prefs
+      - name: Compile tweak
         run: |
           set -o pipefail
-          echo "::notice::[SDK] theos_sdks=$(ls "$THEOS/sdks" 2>/dev/null | tr '\n' ' ')"
           echo "::notice::[SDK] xcode_ios=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null)"
           make clean || true
           if ! make THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee compile.log; then
-            grep -iE "error:|undefined|symbol|ld:|clang:|referenced from|note:|isysroot" compile.log | head -30 | while IFS= read -r line; do echo "::error::[ERR] $line"; done
+            grep -iE "error:|undefined|symbol|ld:|clang:|referenced from|note:|isysroot" compile.log | head -60 | while IFS= read -r line; do echo "::error::[ERR] $line"; done
             exit 1
           fi
 

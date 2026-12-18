@@ -68,31 +68,48 @@ chmod 755 "$DLIB_DIR/CCLiveRender.dylib"
 BUNDLE_EXEC="$BUNDLE_DIR/CCLiveRenderPrefs.bundle/CCLiveRenderPrefs"
 if [ -f "$BUNDLE_EXEC" ]; then chmod 755 "$BUNDLE_EXEC"; fi
 
-# 6) 打包
+# 6) 打包（macos-15-intel 无 dpkg-deb，用纯 python 的 pack_deb.py）
 DEB_OUT="$ROOT/CCLiveRender.deb"
 echo "=== control 内容 ==="
 cat "$STAGE/DEBIAN/control"
-DPKG_ERR=$(dpkg-deb -b "$STAGE" "$DEB_OUT" 2>&1)
-DPKG_RC=$?
-echo "dpkg-deb rc=$DPKG_RC"
-echo "$DPKG_ERR" | while IFS= read -r line; do echo "::notice::[DPKGERR] $line"; done
-if [ $DPKG_RC -ne 0 ]; then echo "::error::dpkg-deb failed rc=$DPKG_RC"; exit 1; fi
+python3 "$ROOT/pack_deb.py" "$STAGE" "$DEB_OUT" || exit 1
+[ -s "$DEB_OUT" ] || { echo "::error::empty deb"; exit 1; }
 
 echo "=== bundle 完整内容 ==="
 ls -la "$BUNDLE_DIR/CCLiveRenderPrefs.bundle/" | while IFS= read -r line; do echo "::notice::[BUNDLE] $line"; done
 echo "=== 关键文件校验 ==="
-LIST=$(dpkg-deb -c "$DEB_OUT")
-for key in \
-  "var/jb/Library/MobileSubstrate/DynamicLibraries/CCLiveRender.dylib" \
-  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/CCLiveRenderPrefs" \
-  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/Info.plist" \
-  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/Root.plist" \
-  "var/jb/Library/PreferenceLoader/Preferences/CCLiveRender.plist" \
-  "var/jb/Library/PreferenceLoader/Preferences/CCLiveRender.png"; do
-  if echo "$LIST" | grep -q "$key"; then
-    echo "::notice::[OK] $key"
-  else
-    echo "::error::[MISSING] $key"
-  fi
-done
+python3 - "$DEB_OUT" <<'PYEOF'
+import sys, tarfile, io, struct
+path = sys.argv[1]
+raw = open(path, "rb").read()
+assert raw[:8] == b"!<arch>\n", "not ar"
+pos = 8
+members = {}
+while pos < len(raw):
+    hdr = raw[pos:pos+60]; pos += 60
+    name = hdr[:16].decode().strip().rstrip("/")
+    size = int(hdr[48:58].decode().strip())
+    members[name] = raw[pos:pos+size]
+    pos += size + (size & 1)
+data = members.get("data.tar.gz")
+assert data, "no data.tar.gz"
+names = set()
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+    for m in tf.getmembers():
+        names.add(m.name.lstrip("./"))
+keys = [
+  "var/jb/Library/MobileSubstrate/DynamicLibraries/CCLiveRender.dylib",
+  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/CCLiveRenderPrefs",
+  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/Info.plist",
+  "var/jb/Library/PreferenceBundles/CCLiveRenderPrefs.bundle/Root.plist",
+  "var/jb/Library/PreferenceLoader/Preferences/CCLiveRender.plist",
+  "var/jb/Library/PreferenceLoader/Preferences/CCLiveRender.png",
+]
+ok = True
+for k in keys:
+    hit = any(n == k or n.endswith("/"+k) for n in names)
+    print(("::notice::[OK] " if hit else "::error::[MISSING] ") + k)
+    if not hit: ok = False
+if not ok: sys.exit(1)
+PYEOF
 echo "DEB_SIZE=$(wc -c < "$DEB_OUT")"
